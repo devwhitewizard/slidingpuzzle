@@ -96,6 +96,12 @@ flutter run
 flutter build apk --release
 ```
 
+Optional (split APKs by ABI):
+
+```bash
+flutter build apk --release --split-per-abi
+```
+
 ### Web (release)
 
 ```bash
@@ -127,22 +133,13 @@ The test suite covers:
 
 ## Screenshots
 
-> Add screenshots/GIFs here before publishing.
+Screenshots are stored in `docs/screenshots/`.
 
-- [ ] Home screen
-- [ ] Gameplay screen
-- [ ] Solved/completion dialog
-- [ ] Mobile layout
-- [ ] Desktop/web layout
-
-Suggested location:
-
-```text
-docs/screenshots/
-  home.png
-  gameplay.png
-  solved.png
-```
+- Home screen: `docs/screenshots/home.png`
+- Gameplay screen: `docs/screenshots/gameplay.png`
+- Solved/completion dialog: *(add screenshot)*
+- Mobile layout: *(add screenshot)*
+- Desktop/web layout: *(add screenshot)*
 
 ## Notes
 
@@ -152,4 +149,4 @@ docs/screenshots/
 
 ## License
 
-Add a license if you plan to publish this repository publicly.
+No `LICENSE` file is currently included in this repository. Add a license before public distribution (for example, MIT) after confirming you have the rights to all included code and assets.
