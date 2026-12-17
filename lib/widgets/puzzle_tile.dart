@@ -8,12 +8,14 @@ class PuzzleTile extends StatelessWidget {
     required this.size,
     required this.onTap,
     this.isMovable = false,
+    this.highlighted = false,
   });
 
   final int value;
   final double size;
   final VoidCallback onTap;
   final bool isMovable;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -42,8 +44,8 @@ class PuzzleTile extends StatelessWidget {
                   stops: [0.0, 0.55, 1.0],
                 ),
                 border: Border.all(
-                  color: const Color(0xFFD7B899),
-                  width: 1.2,
+                  color: highlighted ? const Color(0xFFF6D36A) : const Color(0xFFD7B899),
+                  width: highlighted ? 2.4 : 1.2,
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -56,6 +58,12 @@ class PuzzleTile extends StatelessWidget {
                     blurRadius: 2,
                     offset: const Offset(-1, -1),
                   ),
+                  if (highlighted)
+                    BoxShadow(
+                      color: const Color(0xFFF6D36A).withValues(alpha: 0.75),
+                      blurRadius: 14,
+                      spreadRadius: 1,
+                    ),
                 ],
               ),
               child: Stack(

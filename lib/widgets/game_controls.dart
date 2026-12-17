@@ -1,29 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/game_enums.dart';
+
 /// Controls for difficulty selection, sound toggle, and game actions.
 class GameControls extends StatelessWidget {
   const GameControls({
     super.key,
-    required this.size,
+    required this.difficulty,
+    required this.status,
     required this.soundEnabled,
-    required this.onSizeChanged,
+    required this.onDifficultyChanged,
     required this.onSoundToggled,
-    required this.onStart,
-    required this.onRestart,
-    this.showStart = true,
-    this.showRestart = true,
+    required this.onPrimaryAction,
+    required this.onNewGame,
+    this.showPrimary = true,
+    this.showNewGame = true,
   });
 
-  final int size;
+  final PuzzleDifficulty difficulty;
+  final GameStatus status;
   final bool soundEnabled;
-  final ValueChanged<int> onSizeChanged;
+  final ValueChanged<PuzzleDifficulty> onDifficultyChanged;
   final ValueChanged<bool> onSoundToggled;
-  final VoidCallback onStart;
-  final VoidCallback onRestart;
-  final bool showStart;
-  final bool showRestart;
-
-  static const List<int> supportedSizes = [3];
+  final VoidCallback onPrimaryAction;
+  final VoidCallback onNewGame;
+  final bool showPrimary;
+  final bool showNewGame;
 
   @override
   Widget build(BuildContext context) {
@@ -40,29 +42,55 @@ class GameControls extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            if (showStart)
+            if (showPrimary)
               Expanded(
                 child: _ActionButton(
-                  label: 'Start Game',
-                  icon: Icons.play_arrow_rounded,
-                  onPressed: onStart,
+                  label: _primaryLabel,
+                  icon: _primaryIcon,
+                  onPressed: onPrimaryAction,
                   primary: true,
                 ),
               ),
-            if (showStart && showRestart) const SizedBox(width: 12),
-            if (showRestart)
+            if (showPrimary && showNewGame) const SizedBox(width: 12),
+            if (showNewGame)
               Expanded(
                 child: _ActionButton(
-                  label: 'Restart',
+                  label: 'New Game',
                   icon: Icons.refresh_rounded,
-                  onPressed: onRestart,
-                  primary: !showStart,
+                  onPressed: onNewGame,
+                  primary: !showPrimary,
                 ),
               ),
           ],
         ),
       ],
     );
+  }
+
+  String get _primaryLabel {
+    switch (status) {
+      case GameStatus.notStarted:
+        return 'Start Game';
+      case GameStatus.playing:
+        return 'Pause Game';
+      case GameStatus.paused:
+        return 'Resume Game';
+      case GameStatus.completed:
+        return 'Play Again';
+    }
+  }
+
+  IconData get _primaryIcon {
+    switch (status) {
+      case GameStatus.notStarted:
+        return Icons.play_arrow_rounded;
+      case GameStatus.playing:
+        return Icons.pause_rounded;
+      case GameStatus.paused:
+        return Icons.play_arrow_rounded;
+      case GameStatus.completed:
+        return Icons.replay_rounded;
+    }
   }
 
   Widget _buildDifficultySelector() {
@@ -74,8 +102,8 @@ class GameControls extends StatelessWidget {
         border: Border.all(color: const Color(0xFFD8BE9A)),
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: size,
+        child: DropdownButton<PuzzleDifficulty>(
+          value: difficulty,
           isExpanded: true,
           icon: const Icon(Icons.keyboard_arrow_down_rounded,
               color: Color(0xFF6F4518)),
@@ -85,16 +113,16 @@ class GameControls extends StatelessWidget {
             fontWeight: FontWeight.w600,
             fontSize: 14,
           ),
-          items: supportedSizes
+          items: PuzzleDifficulty.values
               .map(
-                (s) => DropdownMenuItem<int>(
-                  value: s,
-                  child: Text('Difficulty: $s x $s'),
+                (d) => DropdownMenuItem<PuzzleDifficulty>(
+                  value: d,
+                  child: Text('Difficulty: ${d.label}'),
                 ),
               )
               .toList(),
           onChanged: (value) {
-            if (value != null) onSizeChanged(value);
+            if (value != null) onDifficultyChanged(value);
           },
         ),
       ),
@@ -187,6 +215,3 @@ class _ActionButton extends StatelessWidget {
     );
   }
 }
-
-
-

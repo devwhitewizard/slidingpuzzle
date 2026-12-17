@@ -150,7 +150,7 @@ void main() {
       final model = PuzzleModel(puzzleService: PuzzleService(random: Random(1)), soundService: SoundService(createPlayers: false), size: 3);
 
       model.startNewGame(size: 3);
-      model.pauseTimer(); // Stop timer to avoid pending timer in tests.
+      // Timer is cancelled by dispose() at the end of the test.
       expect(model.moves, 0);
 
       final board = model.board;
@@ -174,14 +174,14 @@ void main() {
       final model = PuzzleModel(puzzleService: PuzzleService(random: Random(2)), soundService: SoundService(createPlayers: false), size: 3);
 
       model.startNewGame(size: 3);
-      model.pauseTimer();
+      // Timer is cancelled by dispose() at the end of the test.
       final validIndex =
           PuzzleService.neighborsOfEmpty(model.board, size: 3).first;
       model.moveTile(validIndex);
       expect(model.moves, 1);
 
       model.restart();
-      model.pauseTimer();
+      // Timer is cancelled by dispose() at the end of the test.
       expect(model.moves, 0);
       expect(model.elapsedSeconds, 0);
       expect(model.isSolved, isFalse);
@@ -191,4 +191,5 @@ void main() {
     });
   });
 }
+
 

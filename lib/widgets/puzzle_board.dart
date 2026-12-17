@@ -11,12 +11,15 @@ class PuzzleBoard extends StatelessWidget {
     required this.gridSize,
     required this.onTileTap,
     this.enabled = true,
+    this.highlightedValue,
   });
 
   final List<int> board;
   final int gridSize;
   final void Function(int tileIndex) onTileTap;
   final bool enabled;
+  /// Optional tile value to visually highlight as the suggested move.
+  final int? highlightedValue;
 
   @override
   Widget build(BuildContext context) {
@@ -110,6 +113,7 @@ class PuzzleBoard extends StatelessWidget {
     final boardIndex = board.indexOf(value);
     final pos = PuzzleService.toRowCol(boardIndex, size: gridSize);
     final movable = enabled && PuzzleService.canMove(board, boardIndex, size: gridSize);
+    final highlighted = highlightedValue == value;
 
     return AnimatedPositioned(
       key: ValueKey(value),
@@ -123,6 +127,7 @@ class PuzzleBoard extends StatelessWidget {
         value: value,
         size: tileSize,
         isMovable: movable,
+        highlighted: highlighted,
         onTap: () => onTileTap(boardIndex),
       ),
     );

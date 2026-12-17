@@ -131,13 +131,156 @@ class PuzzleService {
     return board;
   }
 
-  /// Determines whether a board configuration is solvable.
+  /// Shuffles using a random move count within [minMoves]..[maxMoves] (inclusive).
   ///
-  /// For an odd-sized grid (e.g. 3x3), the puzzle is solvable when the number
-  /// of inversions is even.
-  ///
-  /// For an even-sized grid, solvability also depends on the blank row from
-  /// the bottom (handled here for extensibility).
+  /// Guarantees:
+  /// - board is solvable
+  /// - board is not already solved
+  /// - move count is within [minMoves, maxMoves] (inclusive)
+  /// - avoids immediately reversing the previous move when possible
+  List<int> shuffleWithMoveRange({
+    int size = 3,
+    required int minMoves,
+    required int maxMoves,
+  }) {
+    assert(minMoves > 0);
+    assert(maxMoves >= minMoves);
+
+    final isEasy = maxMoves <= (size == 3 ? 5 : 8);
+    final attempts = isEasy ? 40 : 120;
+    List<int>? best;
+    var bestScore = 1 << 30;
+
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      final moves = minMoves + _random.nextInt(maxMoves - minMoves + 1);
+      final board = shuffle(size: size, moves: moves);
+      if (isSolved(board, size: size) || !isSolvable(board, size: size)) {
+        continue;
+      }
+      if (!isEasy) return board;
+
+      // For Easy: prefer simpler, more predictable layouts.
+      final score = _easyDifficultyScore(board, size: size);
+      if (score < bestScore) {
+        bestScore = score;
+        best = board;
+        // Very simple board found; good enough.
+        if (score <= size * 2) return board;
+      }
+    }
+
+    if (best != null) return best;
+
+    // Fallback: deterministic extra walk from a fresh solved board.
+    final fallbackMoves = maxMoves;
+    final board = shuffle(size: size, moves: fallbackMoves);
+    if (!isSolved(board, size: size)) return board;
+
+    // Extremely unlikely: force one more valid move.
+    final neighbors = neighborsOfEmpty(board, size: size);
+    return move(board, neighbors.first, size: size) ?? board;
+  }
+
+  /// Lower score = simpler/easier board.
+  static int _easyDifficultyScore(List<int> board, {int size = 3}) {
+    return manhattanDistance(board, size: size) * 2 + misplacedTiles(board, size: size);
+  }
+
+  /// Sum of Manhattan distances of tiles from their solved positions.
+  static int manhattanDistance(List<int> board, {int size = 3}) {
+    var total = 0;
+    for (var i = 0; i < board.length; i++) {
+      final value = board[i];
+      if (value == 0) continue;
+      final goalIndex = value - 1;
+      final current = toRowCol(i, size: size);
+      final goal = toRowCol(goalIndex, size: size);
+      total += (current.row - goal.row).abs() + (current.col - goal.col).abs();
+    }
+    return total;
+  }
+
+  /// Count of non-empty tiles not in their solved position.
+  static int misplacedTiles(List<int> board, {int size = 3}) {
+    var count = 0;
+    for (var i = 0; i < board.length; i++) {
+      final value = board[i];
+      if (value == 0) continue;
+      if (value != i + 1) count++;
+    }
+    return count;
+  }
+
+  /// Suggests a useful next tile value to move toward the solved state.
+  /// Returns null if board is already solved or no move exists.
+  static int? suggestHint(List<int> board, {int size = 3}) {
+    if (isSolved(board, size: size)) return null;
+    final neighbors = neighborsOfEmpty(board, size: size);
+    if (neighbors.isEmpty) return null;
+
+    // For small puzzles / shallow states, prefer a short-solution move.
+    final bfsMove = _bfsHint(board, size: size, maxDepth: size == 3 ? 24 : 12);
+    if (bfsMove != null) return board[bfsMove];
+
+    // Fallback heuristic: minimize Manhattan distance after move.
+    int? bestIndex;
+    var bestScore = 1 << 30;
+    for (final idx in neighbors) {
+      final next = move(board, idx, size: size);
+      if (next == null) continue;
+      final score = manhattanDistance(next, size: size) * 4 + misplacedTiles(next, size: size);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIndex = idx;
+      }
+    }
+    return bestIndex == null ? null : board[bestIndex];
+  }
+
+  /// BFS to find first move on a shortest path. Returns tile index to move.
+  static int? _bfsHint(List<int> board, {required int size, required int maxDepth}) {
+    final startKey = board.join(',');
+    final goal = solvedBoard(size: size).join(',');
+    if (startKey == goal) return null;
+
+    // Each entry: board state and first move index taken from start.
+    final queue = <({List<int> board, int? firstMove})>[];
+    final seen = <String>{startKey};
+
+    for (final idx in neighborsOfEmpty(board, size: size)) {
+      final next = move(board, idx, size: size);
+      if (next == null) continue;
+      final key = next.join(',');
+      if (seen.contains(key)) continue;
+      if (key == goal) return idx;
+      seen.add(key);
+      queue.add((board: next, firstMove: idx));
+    }
+
+    var head = 0;
+    var depth = 1;
+    // BFS levels; depth counts moves already applied.
+    while (head < queue.length && depth < maxDepth) {
+      final levelCount = queue.length - head;
+      depth++;
+      for (var i = 0; i < levelCount; i++) {
+        final current = queue[head++];
+        for (final idx in neighborsOfEmpty(current.board, size: size)) {
+          final next = move(current.board, idx, size: size);
+          if (next == null) continue;
+          final key = next.join(',');
+          if (seen.contains(key)) continue;
+          if (key == goal) return current.firstMove;
+          seen.add(key);
+          // Limit memory for 4x4.
+          if (seen.length > 20000) return null;
+          queue.add((board: next, firstMove: current.firstMove));
+        }
+      }
+    }
+    return null;
+  }
+
   static bool isSolvable(List<int> board, {int size = 3}) {
     final flat = board.where((v) => v != 0).toList(growable: false);
     var inversions = 0;
@@ -174,6 +317,7 @@ class PuzzleService {
     return buffer.toString();
   }
 }
+
 
 
 

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/game_enums.dart';
 import '../models/puzzle_model.dart';
 import '../widgets/game_controls.dart';
 import '../widgets/game_stats.dart';
@@ -24,6 +25,7 @@ class _GameScreenState extends State<GameScreen> {
     super.initState();
     // Listen for completion after the first frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final model = context.read<PuzzleModel>();
       model.addListener(_onModelChanged);
     });
@@ -43,12 +45,12 @@ class _GameScreenState extends State<GameScreen> {
   void _onModelChanged() {
     if (!mounted) return;
     final model = context.read<PuzzleModel>();
-    if (model.isSolved && !_dialogShownForCurrentSolve) {
+    if (model.status == GameStatus.completed && !_dialogShownForCurrentSolve) {
       _dialogShownForCurrentSolve = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCompletionDialog(context);
       });
-    } else if (!model.isSolved) {
+    } else if (model.status != GameStatus.completed) {
       _dialogShownForCurrentSolve = false;
     }
   }
@@ -87,6 +89,10 @@ class _GameScreenState extends State<GameScreen> {
                 style: TextStyle(color: Color(0xFF5A3A22)),
               ),
               const SizedBox(height: 16),
+              _ResultRow(label: 'Mode', value: model.mode.label),
+              const SizedBox(height: 8),
+              _ResultRow(label: 'Difficulty', value: model.difficulty.label),
+              const SizedBox(height: 8),
               _ResultRow(label: 'Moves', value: '${model.moves}'),
               const SizedBox(height: 8),
               _ResultRow(label: 'Time', value: model.formattedTime),
@@ -94,16 +100,22 @@ class _GameScreenState extends State<GameScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                Navigator.of(context).maybePop(); // back to mode selection/home
+              },
               child: const Text(
-                'Close',
+                'Mode Select',
                 style: TextStyle(color: Color(0xFF6F4518)),
               ),
             ),
             ElevatedButton.icon(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                context.read<PuzzleModel>().restart();
+                context.read<PuzzleModel>().startNewGame(
+                      size: model.size,
+                      difficulty: model.difficulty,
+                    );
               },
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Play Again'),
@@ -119,6 +131,84 @@ class _GameScreenState extends State<GameScreen> {
         );
       },
     );
+  }
+
+  Future<void> _handleDifficultyChange(PuzzleDifficulty difficulty) async {
+    final model = context.read<PuzzleModel>();
+    if (difficulty == model.difficulty) return;
+
+    final isActive =
+        model.status == GameStatus.playing || model.status == GameStatus.paused;
+
+    if (!isActive) {
+      model.setDifficulty(difficulty);
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFFFDF6EC),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Text(
+            'Start a new game?',
+            style: TextStyle(
+              color: Color(0xFF3D2110),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: Text(
+            'Changing difficulty to ${difficulty.label} will start a new puzzle and reset your current progress.',
+            style: const TextStyle(color: Color(0xFF5A3A22)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text(
+                'Cancel',
+                style: TextStyle(color: Color(0xFF6F4518)),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8B5A2B),
+                foregroundColor: const Color(0xFFF8ECD8),
+              ),
+              child: const Text('Start New Game'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true && mounted) {
+      context.read<PuzzleModel>().startNewGame(difficulty: difficulty);
+    }
+  }
+
+  void _handlePrimaryAction(PuzzleModel model) {
+    switch (model.status) {
+      case GameStatus.notStarted:
+        model.startNewGame(difficulty: model.difficulty);
+        break;
+      case GameStatus.playing:
+        model.pauseGame();
+        break;
+      case GameStatus.paused:
+        model.resumeGame();
+        break;
+      case GameStatus.completed:
+        model.startNewGame(difficulty: model.difficulty);
+        break;
+    }
+  }
+
+  void _handleNewGame(PuzzleModel model) {
+    model.startNewGame(difficulty: model.difficulty);
   }
 
   @override
@@ -182,7 +272,8 @@ class _GameScreenState extends State<GameScreen> {
           child: PuzzleBoard(
             board: model.board,
             gridSize: model.size,
-            enabled: model.hasStarted && !model.isSolved,
+            enabled: model.status == GameStatus.playing,
+            highlightedValue: model.hintValue,
             onTileTap: model.moveTile,
           ),
         ),
@@ -193,21 +284,94 @@ class _GameScreenState extends State<GameScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: GameControls(
-                size: model.size,
-                soundEnabled: model.soundEnabled,
-                onSizeChanged: (s) => model.startNewGame(size: s),
-                onSoundToggled: (_) => model.toggleSound(),
-                onStart: () => model.startNewGame(),
-                onRestart: () => model.restart(),
-                showStart: true,
-                showRestart: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildModeSelector(model),
+                  const SizedBox(height: 12),
+                  GameControls(
+                    difficulty: model.difficulty,
+                    status: model.status,
+                    soundEnabled: model.soundEnabled,
+                    onDifficultyChanged: _handleDifficultyChange,
+                    onSoundToggled: (_) => model.toggleSound(),
+                    onPrimaryAction: () => _handlePrimaryAction(model),
+                    onNewGame: () => _handleNewGame(model),
+                    showPrimary: true,
+                    showNewGame: true,
+                  ),
+                  const SizedBox(height: 10),
+                  _buildHintUndoRow(model),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Mode: ${model.mode.label}  •  Difficulty: ${model.difficulty.label}',
+                    style: const TextStyle(
+                      color: Color(0xFF7A5A3A),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 16),
-            TargetPattern(size: model.size, tileSize: 28),
+            TargetPattern(size: model.size, tileSize: model.size == 4 ? 20 : 28),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _buildHintUndoRow(PuzzleModel model) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: model.canUndo ? model.undo : null,
+                icon: const Icon(Icons.undo_rounded, size: 18),
+                label: const Text('Undo'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF6F4518),
+                  side: const BorderSide(color: Color(0xFFC9A06A)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: model.status == GameStatus.playing ? model.requestHint : null,
+                icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+                label: const Text('Hint'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF6F4518),
+                  side: const BorderSide(color: Color(0xFFC9A06A)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (model.hintMessage != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6E8D2),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE4D0B3)),
+            ),
+            child: Text(
+              model.hintMessage!,
+              style: const TextStyle(color: Color(0xFF5A3A22), fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -230,7 +394,7 @@ class _GameScreenState extends State<GameScreen> {
               child: PuzzleBoard(
                 board: model.board,
                 gridSize: model.size,
-                enabled: model.hasStarted && !model.isSolved,
+                enabled: model.status == GameStatus.playing,
                 onTileTap: model.moveTile,
               ),
             ),
@@ -255,19 +419,33 @@ class _GameScreenState extends State<GameScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                            _buildModeSelector(model),
+                            const SizedBox(height: 12),
                           GameControls(
-                            size: model.size,
+                            difficulty: model.difficulty,
+                            status: model.status,
                             soundEnabled: model.soundEnabled,
-                            onSizeChanged: (s) => model.startNewGame(size: s),
+                            onDifficultyChanged: _handleDifficultyChange,
                             onSoundToggled: (_) => model.toggleSound(),
-                            onStart: () => model.startNewGame(),
-                            onRestart: () => model.restart(),
-                            showStart: true,
-                            showRestart: true,
+                            onPrimaryAction: () => _handlePrimaryAction(model),
+                            onNewGame: () => _handleNewGame(model),
+                            showPrimary: true,
+                            showNewGame: true,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildHintUndoRow(model),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Mode: ${model.mode.label}  •  Difficulty: ${model.difficulty.label}',
+                            style: const TextStyle(
+                              color: Color(0xFF7A5A3A),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           const SizedBox(height: 20),
                           Center(
-                            child: TargetPattern(size: model.size, tileSize: 32),
+                            child: TargetPattern(size: model.size, tileSize: model.size == 4 ? 24 : 32,),
                           ),
                         ],
                       ),
@@ -282,6 +460,65 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  Future<void> _handleModeChange(PuzzleMode mode) async {
+    final model = context.read<PuzzleModel>();
+    if (mode == model.mode) return;
+    final isActive = model.status == GameStatus.playing || model.status == GameStatus.paused;
+    if (!isActive) {
+      model.setMode(mode);
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFFFDF6EC),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Text('Change game mode?', style: TextStyle(color: Color(0xFF3D2110), fontWeight: FontWeight.w800)),
+          content: Text('Switching to  will reset the current game. Start a new  puzzle?', style: const TextStyle(color: Color(0xFF5A3A22))),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel', style: TextStyle(color: Color(0xFF6F4518)))),
+            ElevatedButton(onPressed: () => Navigator.of(dialogContext).pop(true), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF8B5A2B), foregroundColor: const Color(0xFFF8ECD8)), child: const Text('Switch Mode')),
+          ],
+        );
+      },
+    );
+    if (confirmed == true && mounted) {
+      context.read<PuzzleModel>().startNewGame(size: mode.size, difficulty: model.difficulty);
+    }
+  }
+
+  Widget _buildModeSelector(PuzzleModel model) {
+    return Row(
+      children: [
+        Expanded(child: _modeChip(model, PuzzleMode.classic3x3)),
+        const SizedBox(width: 10),
+        Expanded(child: _modeChip(model, PuzzleMode.advanced4x4)),
+      ],
+    );
+  }
+
+  Widget _modeChip(PuzzleModel model, PuzzleMode mode) {
+    final selected = model.mode == mode;
+    return InkWell(
+      onTap: () => _handleModeChange(mode),
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF8B5A2B) : const Color(0xFFF6E8D2),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? const Color(0xFF6F4518) : const Color(0xFFD8BE9A)),
+        ),
+        child: Text(
+          mode.label,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: selected ? const Color(0xFFF8ECD8) : const Color(0xFF4A2C14), fontWeight: FontWeight.w700, fontSize: 13),
+        ),
+      ),
+    );
+  }
   Widget _buildHeader(BuildContext context) {
     return Column(
       children: [
@@ -327,18 +564,29 @@ class _GameScreenState extends State<GameScreen> {
     final IconData icon;
     final Color color;
 
-    if (model.isSolved) {
-      message = 'Completed! You solved the puzzle.';
-      icon = Icons.check_circle_rounded;
-      color = const Color(0xFF4E7A3A);
-    } else if (model.hasStarted) {
-      message = 'Game in progress — tap a tile next to the empty space.';
-      icon = Icons.play_circle_outline_rounded;
-      color = const Color(0xFF8B5A2B);
-    } else {
-      message = 'Press Start Game to shuffle and begin.';
-      icon = Icons.info_outline_rounded;
-      color = const Color(0xFF7A5A3A);
+    switch (model.status) {
+      case GameStatus.notStarted:
+        message = 'Press Start Game to shuffle and begin.';
+        icon = Icons.info_outline_rounded;
+        color = const Color(0xFF7A5A3A);
+        break;
+      case GameStatus.playing:
+        message = model.difficulty == PuzzleDifficulty.easy
+            ? 'Easy mode: take your time and tap a tile next to the empty space.'
+            : 'Game in progress - tap a tile next to the empty space.';
+        icon = Icons.play_circle_outline_rounded;
+        color = const Color(0xFF8B5A2B);
+        break;
+      case GameStatus.paused:
+        message = 'Paused - press Resume Game to continue.';
+        icon = Icons.pause_circle_outline_rounded;
+        color = const Color(0xFF8A5A1F);
+        break;
+      case GameStatus.completed:
+        message = 'Completed! You solved the puzzle.';
+        icon = Icons.check_circle_rounded;
+        color = const Color(0xFF4E7A3A);
+        break;
     }
 
     return Container(

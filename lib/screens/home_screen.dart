@@ -1,10 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/game_enums.dart';
 import '../models/puzzle_model.dart';
+import '../services/update_service.dart';
 import '../widgets/game_controls.dart';
 import '../widgets/target_pattern.dart';
+import '../widgets/update_dialog.dart';
 import 'game_screen.dart';
+import 'tutorial_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,19 +19,52 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedSize = 3;
+  PuzzleMode _selectedMode = PuzzleMode.classic3x3;
+  PuzzleDifficulty _selectedDifficulty = PuzzleDifficulty.easy;
+  final UpdateService _updateService = UpdateService();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<PuzzleModel>().init();
+      _checkForUpdates();
+      _showTutorialIfFirstLaunch();
     });
+  }
+
+  Future<void> _showTutorialIfFirstLaunch() async {
+    final seen = await TutorialScreen.hasSeenTutorial();
+    if (!mounted || seen) return;
+    await _openTutorial();
+  }
+
+  Future<void> _openTutorial() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TutorialScreen(initialMode: _selectedMode),
+      ),
+    );
+  }
+
+  Future<void> _checkForUpdates() async {
+    // Android-only APK update check. Do not block gameplay or show on web.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+
+    final info = await _updateService.getAvailableUpdateIfNeeded();
+    if (!mounted || info == null) return;
+
+    await showUpdateDialog(
+      context,
+      info: info,
+      onLater: () => _updateService.dismissVersion(info.releaseTag),
+    );
   }
 
   void _startGame(BuildContext context) {
     final model = context.read<PuzzleModel>();
-    model.startNewGame(size: _selectedSize);
+    model.startNewGame(size: _selectedMode.size, difficulty: _selectedDifficulty);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => const GameScreen(),
@@ -67,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 24),
                         _buildControlsCard(model),
                         const SizedBox(height: 20),
-                        const _HowToPlayCard(),
+                        _HowToPlayCard(onOpenTutorial: _openTutorial),
                       ],
                     );
                   },
@@ -165,13 +203,13 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _MiniBoardPreview(size: _selectedSize),
+              _MiniBoardPreview(size: _selectedMode.size),
               const Icon(
                 Icons.arrow_forward_rounded,
                 color: Color(0xFF8B5A2B),
                 size: 28,
               ),
-              TargetPattern(size: _selectedSize, tileSize: 32),
+              TargetPattern(size: _selectedMode.size, tileSize: _selectedMode.size == 4 ? 24 : 32),
             ],
           ),
         ],
@@ -180,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildControlsCard(PuzzleModel model) {
+    final range = _selectedDifficulty.scrambleRangeForSize(_selectedMode.size);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -194,19 +233,106 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      child: GameControls(
-        size: _selectedSize,
-        soundEnabled: model.soundEnabled,
-        onSizeChanged: (value) {
-          setState(() {
-            _selectedSize = value;
-          });
-        },
-        onSoundToggled: (_) => model.toggleSound(),
-        onStart: () => _startGame(context),
-        onRestart: () => _startGame(context),
-        showStart: true,
-        showRestart: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Game Mode',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF5A3318),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _buildModeOption(PuzzleMode.classic3x3, '3x3 Classic', '8 tiles')),
+              const SizedBox(width: 10),
+              Expanded(child: _buildModeOption(PuzzleMode.advanced4x4, '4x4 Advanced', '15 tiles')),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GameControls(
+            difficulty: _selectedDifficulty,
+            status: GameStatus.notStarted,
+            soundEnabled: model.soundEnabled,
+            onDifficultyChanged: (value) {
+              setState(() {
+                _selectedDifficulty = value;
+              });
+            },
+            onSoundToggled: (_) => model.toggleSound(),
+            onPrimaryAction: () => _startGame(context),
+            onNewGame: () => _startGame(context),
+            showPrimary: true,
+            showNewGame: false,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Mode: ${_selectedMode.label}  •  Difficulty: ${_selectedDifficulty.label} (${range.min}-${range.max} scramble moves)',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF7A5A3A),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeOption(PuzzleMode mode, String title, String subtitle) {
+    final selected = _selectedMode == mode;
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _selectedMode = mode;
+        });
+      },
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF8B5A2B) : const Color(0xFFF6E8D2),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? const Color(0xFF6F4518) : const Color(0xFFD8BE9A),
+            width: selected ? 1.5 : 1,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.12),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: selected ? const Color(0xFFF8ECD8) : const Color(0xFF4A2C14),
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: TextStyle(
+                color: selected ? const Color(0xFFF0DCC0) : const Color(0xFF7A5A3A),
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -221,11 +347,14 @@ class _MiniBoardPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     // A static "scrambled" preview for visual context (not the actual game state).
     const preview3x3 = [1, 2, 3, 4, 0, 6, 7, 5, 8];
+    const preview4x4 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 14, 15];
     final board = size == 3
         ? preview3x3
-        : List<int>.generate(size * size, (i) => i == size * size - 1 ? 0 : i + 1);
+        : size == 4
+            ? preview4x4
+            : List<int>.generate(size * size, (i) => i == size * size - 1 ? 0 : i + 1);
 
-    const tileSize = 32.0;
+    final tileSize = size == 4 ? 24.0 : 32.0;
     final dimension = (tileSize + 1) * size;
     const borderWidth = 1.5;
     const paddingSize = 4.0;
@@ -294,7 +423,9 @@ class _MiniBoardPreview extends StatelessWidget {
 }
 
 class _HowToPlayCard extends StatelessWidget {
-  const _HowToPlayCard();
+  const _HowToPlayCard({required this.onOpenTutorial});
+
+  final VoidCallback onOpenTutorial;
 
   @override
   Widget build(BuildContext context) {
@@ -305,30 +436,42 @@ class _HowToPlayCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFE4D0B3)),
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.lightbulb_outline_rounded,
+              const Icon(Icons.lightbulb_outline_rounded,
                   color: Color(0xFF8B5A2B), size: 20),
-              SizedBox(width: 8),
-              Text(
-                'How to play',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF4A2C14),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'How to play',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4A2C14),
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: onOpenTutorial,
+                child: const Text(
+                  'View Tutorial',
+                  style: TextStyle(
+                    color: Color(0xFF8B5A2B),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: 10),
-          _HowToPlayRow(text: 'Tap a tile next to the empty space to slide it.'),
-          SizedBox(height: 6),
-          _HowToPlayRow(text: 'Put the numbers in order to match the target pattern.'),
-          SizedBox(height: 6),
-          _HowToPlayRow(text: 'Try to solve the puzzle in the fewest moves and time.'),
+          const SizedBox(height: 10),
+          const _HowToPlayRow(text: 'Tap a tile next to the empty space to slide it.'),
+          const SizedBox(height: 6),
+          const _HowToPlayRow(text: 'Put the numbers in order to match the target pattern.'),
+          const SizedBox(height: 6),
+          const _HowToPlayRow(text: 'Try to solve the puzzle in the fewest moves and time.'),
         ],
       ),
     );
@@ -364,6 +507,13 @@ class _HowToPlayRow extends StatelessWidget {
     );
   }
 }
+
+
+
+
+
+
+
 
 
 
