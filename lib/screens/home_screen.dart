@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,7 +6,7 @@ import '../models/puzzle_model.dart';
 import '../services/update_service.dart';
 import '../widgets/game_controls.dart';
 import '../widgets/target_pattern.dart';
-import '../widgets/update_dialog.dart';
+import 'about_updates_screen.dart';
 import 'game_screen.dart';
 import 'tutorial_screen.dart';
 
@@ -22,6 +21,7 @@ class _HomeScreenState extends State<HomeScreen> {
   PuzzleMode _selectedMode = PuzzleMode.classic3x3;
   PuzzleDifficulty _selectedDifficulty = PuzzleDifficulty.easy;
   final UpdateService _updateService = UpdateService();
+  UpdateInfo? _availableUpdate;
 
   @override
   void initState() {
@@ -49,16 +49,27 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _checkForUpdates() async {
-    // Android-only APK update check. Do not block gameplay or show on web.
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    // Silent check for menu indicator only (no popup). Full details on About & Updates page.
+    try {
+      final installed = await _updateService.getInstalledVersion();
+      final info = await _updateService.checkForUpdate(installedVersion: installed);
+      if (!mounted) return;
+      setState(() {
+        _availableUpdate = info;
+      });
+    } catch (e) {
+      debugPrint('Update check failed: $e');
+    }
+  }
 
-    final info = await _updateService.getAvailableUpdateIfNeeded();
-    if (!mounted || info == null) return;
-
-    await showUpdateDialog(
-      context,
-      info: info,
-      onLater: () => _updateService.dismissVersion(info.releaseTag),
+  Future<void> _openAboutUpdates() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AboutUpdatesScreen(
+          updateService: _updateService,
+          initialInfo: _availableUpdate,
+        ),
+      ),
     );
   }
 
@@ -106,6 +117,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         _buildControlsCard(model),
                         const SizedBox(height: 20),
                         _HowToPlayCard(onOpenTutorial: _openTutorial),
+                        const SizedBox(height: 16),
+                        _AboutUpdatesCard(
+                          onOpen: _openAboutUpdates,
+                          updateAvailable: _availableUpdate != null,
+                        ),
                       ],
                     );
                   },
@@ -473,6 +489,56 @@ class _HowToPlayCard extends StatelessWidget {
           const SizedBox(height: 6),
           const _HowToPlayRow(text: 'Try to solve the puzzle in the fewest moves and time.'),
         ],
+      ),
+    );
+  }
+}
+
+class _AboutUpdatesCard extends StatelessWidget {
+  const _AboutUpdatesCard({required this.onOpen, required this.updateAvailable});
+
+  final VoidCallback onOpen;
+  final bool updateAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6E8D2).withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE4D0B3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline_rounded, color: Color(0xFF8B5A2B), size: 22),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('About & Updates', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF4A2C14))),
+                  SizedBox(height: 2),
+                  Text('Version, GitHub, and app updates', style: TextStyle(fontSize: 12, color: Color(0xFF7A5A3A))),
+                ],
+              ),
+            ),
+            if (updateAvailable)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5A2B),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text('Update', style: TextStyle(color: Color(0xFFF8ECD8), fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right_rounded, color: Color(0xFF8B5A2B)),
+          ],
+        ),
       ),
     );
   }
