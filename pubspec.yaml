@@ -2,7 +2,7 @@ name: slidingpuzzle
 description: "A wooden-style 3x3 sliding puzzle game built with Flutter for Android and Web."
 publish_to: 'none'
 
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: ^3.14.2
